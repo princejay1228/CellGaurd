@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Key,
   Server,
   Activity,
   Download,
@@ -19,7 +18,6 @@ import { db } from '../db';
 
 export const SettingsView: React.FC = () => {
   const [settings, setSettings] = useState<NIMSettings>(nvidiaService.getSettings());
-  const [showKey, setShowKey] = useState(false);
   const [testResult, setTestResult] = useState<{
     tested: boolean;
     success: boolean;
@@ -53,11 +51,6 @@ export const SettingsView: React.FC = () => {
       corsBlocked: res.corsBlocked
     });
     setIsTesting(false);
-  };
-
-  const handleClearKey = () => {
-    nvidiaService.clearApiKey();
-    setSettings(prev => ({ ...prev, apiKey: '' }));
   };
 
   const handleExportJSON = async () => {
@@ -124,52 +117,20 @@ export const SettingsView: React.FC = () => {
             Personal-Prototype Security Disclosure
           </h4>
           <p className="mt-1 text-stone-300 leading-relaxed">
-            API keys entered through browser inputs are stored in client-side localStorage/IndexedDB. Client-side storage is not secure against browser inspection or developer tools. Use this solely for personal testing and evaluation. Always use dedicated, scoped keys and revoke them when testing concludes.
+            API keys are stored securely in the backend server environment. Client-side storage is used only for model identifiers and settings. Use dedicated, scoped keys and revoke them when testing concludes.
           </p>
         </div>
       </div>
 
-      {/* NVIDIA NIM Credentials & Endpoint */}
+      {/* NVIDIA NIM Endpoint & Models */}
       <div className="rounded-2xl bg-[#141008] border border-stone-800 p-5 shadow-xl space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-stone-800">
           <h3 className="text-xs font-bold font-mono uppercase tracking-wider text-amber-400 flex items-center gap-2">
-            <Key className="w-4 h-4 text-red-500" /> NVIDIA API Key & Endpoint
+            <Server className="w-4 h-4 text-red-500" /> NVIDIA NIM Backend Endpoint
           </h3>
           <span className="text-[11px] font-mono text-stone-400">
             Calls Made: <strong className="text-amber-400">{nvidiaService.getApiCallCount()}</strong>
           </span>
-        </div>
-
-        {/* API Key */}
-        <div>
-          <label className="block text-xs font-mono text-stone-300 mb-1">
-            NVIDIA NIM API Key (Bearer Token)
-          </label>
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <input
-                type={showKey ? 'text' : 'password'}
-                value={settings.apiKey}
-                onChange={(e) => setSettings({ ...settings, apiKey: e.target.value })}
-                placeholder="nvapi-..."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-stone-900 border border-stone-700 text-stone-100 placeholder:text-stone-600 text-xs font-mono focus:outline-none focus:border-red-600"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey(!showKey)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-white"
-              >
-                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-
-            <button
-              onClick={handleClearKey}
-              className="px-3 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-300 text-xs font-mono"
-            >
-              Clear Key
-            </button>
-          </div>
         </div>
 
         {/* Base URL */}
@@ -184,6 +145,7 @@ export const SettingsView: React.FC = () => {
             placeholder="https://integrate.api.nvidia.com/v1"
             className="w-full px-3.5 py-2.5 rounded-xl bg-stone-900 border border-stone-700 text-stone-100 text-xs font-mono focus:outline-none focus:border-red-600"
           />
+          <p className="text-xs text-stone-500 mt-1">API key is configured in backend .env file</p>
         </div>
 
         {/* Test Connection Button */}
@@ -194,7 +156,7 @@ export const SettingsView: React.FC = () => {
             className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-mono text-xs font-bold flex items-center gap-1.5 transition-all shadow-md shadow-red-950/40 disabled:opacity-50"
           >
             {isTesting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Activity className="w-4 h-4" />}
-            Test NVIDIA Connection & Browser CORS
+            Test NVIDIA Connection & Backend
           </button>
 
           <button

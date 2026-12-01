@@ -1,11 +1,10 @@
 /**
  * NVIDIA NIM API Service
- * Direct OpenAI-compatible API calls to NVIDIA Inference Microservices.
+ * Proxies requests through backend to avoid CORS issues and keep API key secure.
  * No simulated fallbacks — returns empty on failure so the UI can show the real state.
  */
 
 export interface NIMSettings {
-  apiKey: string;
   baseUrl: string;
   model1: string;
   model2: string;
@@ -16,7 +15,6 @@ export interface NIMSettings {
 }
 
 export const DEFAULT_NIM_SETTINGS: NIMSettings = {
-  apiKey: '',
   baseUrl: 'https://integrate.api.nvidia.com/v1',
   model1: '',
   model2: '',
@@ -27,6 +25,7 @@ export const DEFAULT_NIM_SETTINGS: NIMSettings = {
 };
 
 const STORAGE_KEY = 'cellguard_nim_config';
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001';
 
 class NvidiaService {
   private settings: NIMSettings = { ...DEFAULT_NIM_SETTINGS };
@@ -48,10 +47,9 @@ class NvidiaService {
     return this.settings;
   }
 
-  public clearApiKey() { this.saveSettings({ apiKey: '' }); }
   public getSettings() { return { ...this.settings }; }
   public getApiCallCount() { return this.apiCallCount; }
-  public hasApiKey() { return !!this.settings.apiKey && this.settings.apiKey.trim().length > 5; }
+  public hasApiKey() { return true; }
 
   public getModelIds(): string[] {
     const s = this.settings;
@@ -59,28 +57,24 @@ class NvidiaService {
   }
 
   public async testConnection(): Promise<{ success: boolean; message: string; corsBlocked: boolean; statusCode?: number }> {
-    if (!this.hasApiKey()) return { success: false, message: 'No API key configured.', corsBlocked: false };
     const models = this.getModelIds();
     if (models.length === 0) return { success: false, message: 'No model IDs configured.', corsBlocked: false };
 
     try {
       this.apiCallCount++;
-      const res = await fetch(`${this.settings.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.settings.apiKey.trim()}` },
-        body: JSON.stringify({ model: models[0], messages: [{ role: 'user', content: 'Ping' }], max_tokens: 5, temperature: 0.1 })
+      const res = await fetch(`${BACKEND_URL}/api/nvidia/test-connection`, {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json' }
       });
-      if (res.ok) return { success: true, message: `Connected to NVIDIA NIM (${models[0]}).`, corsBlocked: false, statusCode: res.status };
-      const errText = await res.text();
-      return { success: false, message: `HTTP ${res.status}: ${errText.slice(0, 200)}`, corsBlocked: false, statusCode: res.status };
+      const data = await res.json();
+      if (res.ok && data.success) return { success: true, message: data.message, corsBlocked: false, statusCode: res.status };
+      return { success: false, message: data.message || `HTTP ${res.status}`, corsBlocked: false, statusCode: res.status };
     } catch (err: any) {
-      const isCors = err?.name === 'TypeError' || err?.message?.toLowerCase().includes('failed to fetch');
+      console.error('[NVIDIA Proxy] Test connection failed', err);
       return {
         success: false,
-        corsBlocked: isCors,
-        message: isCors
-          ? 'Browser CORS policy blocked the request. NVIDIA NIM endpoints may not include Access-Control-Allow-Origin headers for browser clients. Use a proxy or server-side relay.'
-          : (err?.message || 'Network error')
+        corsBlocked: false,
+        message: err?.message || 'Network error - ensure backend is running on port 3001'
       };
     }
   }
@@ -91,12 +85,12 @@ class NvidiaService {
     temperature?: number;
     maxTokens?: number;
   }): Promise<{ content: string; success: boolean; error?: string; isLiveAPI?: boolean }> {
-    if (!this.hasApiKey() || !params.model) return { content: '', success: false, error: 'Missing API key or model ID', isLiveAPI: false };
+    if (!params.model) return { content: '', success: false, error: 'Missing model ID', isLiveAPI: false };
     try {
       this.apiCallCount++;
-      const res = await fetch(`${this.settings.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      const res = await fetch(`${BACKEND_URL}/api/nvidia/chat/completions`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.settings.apiKey.trim()}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: params.model,
           messages: params.messages,
@@ -104,18 +98,17 @@ class NvidiaService {
           max_tokens: params.maxTokens ?? 1024
         })
       });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`HTTP ${res.status}: ${errText.slice(0, 150)}`);
-      }
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
       return {
         content: data.choices?.[0]?.message?.content || '',
         success: true,
         isLiveAPI: true
       };
     } catch (err: any) {
-      console.error(`[NVIDIA NIM] ${params.model} call failed`, err);
+      console.error(`[NVIDIA Proxy] ${params.model} call failed`, err);
       return {
         content: '',
         success: false,
