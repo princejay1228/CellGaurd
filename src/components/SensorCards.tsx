@@ -14,12 +14,12 @@ export const SensorCards: React.FC<SensorCardsProps> = ({ reading }) => {
   const { voltage, current, temperature, power, soc, soh } = reading;
 
   const items = [
-    { label: 'Voltage', icon: <Gauge className="w-3.5 h-3.5 text-red-400" />, value: voltage.toFixed(3), unit: 'V', sub: voltage < 3.2 ? 'LOW' : voltage > 4.15 ? 'MAX' : 'NOMINAL' },
-    { label: 'Current', icon: <Zap className="w-3.5 h-3.5 text-amber-400" />, value: (current >= 0 ? '+' : '') + current.toFixed(3), unit: 'A', sub: current > 0 ? 'Charging' : current < 0 ? 'Discharging' : 'Idle' },
-    { label: 'Temperature', icon: <Flame className="w-3.5 h-3.5 text-red-400" />, value: temperature.toFixed(2), unit: '°C', sub: temperature > 50 ? 'DANGER' : temperature > 38 ? 'ELEVATED' : 'STABLE' },
-    { label: 'Power', icon: <Cpu className="w-3.5 h-3.5 text-amber-400" />, value: power.toFixed(3), unit: 'W', sub: `${(power * 1000).toFixed(0)} mW` },
-    { label: 'SOC', icon: <BatteryCharging className="w-3.5 h-3.5 text-amber-400" />, value: soc.toFixed(1), unit: '%', sub: 'Coulomb Counted' },
-    { label: 'SOH', icon: <HeartPulse className="w-3.5 h-3.5 text-red-400" />, value: soh.toFixed(1), unit: '%', sub: `-${(100 - soh).toFixed(1)}% Loss` },
+    { label: 'Voltage', icon: <Gauge className="w-3.5 h-3.5 text-red-400" />, value: voltage.toFixed(3), unit: 'V', sub: reading.isSimulated ? 'Nominal model' : voltage < 3.2 ? 'LOW' : voltage > 4.15 ? 'MAX' : 'NOMINAL' },
+    { label: 'Current', icon: <Zap className="w-3.5 h-3.5 text-amber-400" />, value: (current >= 0 ? '+' : '') + (current * 1000).toFixed(3), unit: 'mA', sub: current > 0 ? 'Charging' : current < 0 ? 'Discharging' : 'Idle' },
+    { label: 'Temperature', icon: <Flame className="w-3.5 h-3.5 text-red-400" />, value: Number.isFinite(temperature) ? temperature.toFixed(2) : 'N/A', unit: '°C', sub: !Number.isFinite(temperature) ? 'SENSOR OFFLINE' : temperature > 50 ? 'DANGER' : temperature > 38 ? 'ELEVATED' : 'STABLE' },
+    { label: 'Power', icon: <Cpu className="w-3.5 h-3.5 text-amber-400" />, value: (power * 1000).toFixed(3), unit: 'mW', sub: reading.isSimulated ? 'Estimated load power' : 'Measured V × I' },
+    { label: 'SOC', icon: <BatteryCharging className="w-3.5 h-3.5 text-amber-400" />, value: soc.toFixed(1), unit: '%', sub: 'Voltage-based estimate' },
+    { label: 'SOH', icon: <HeartPulse className="w-3.5 h-3.5 text-red-400" />, value: Number.isFinite(soh) ? soh.toFixed(1) : 'N/A', unit: '%', sub: 'Not measured' },
   ];
 
   return (

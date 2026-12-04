@@ -12,7 +12,7 @@ const riskBadge = (r: RiskLevel) => {
 };
 
 export const NemotronPanel: React.FC<Props> = ({ assessment }) => {
-  const badge = assessment ? riskBadge(assessment.riskLevel) : null;
+  const badge = assessment && !assessment.isSimulated ? riskBadge(assessment.riskLevel) : null;
 
   return (
     <div className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-[#140c06] via-[#0f0a04] to-[#0a0604] border-2 border-red-500/30 p-5 sm:p-6 shadow-[0_0_30px_rgba(220,38,38,0.08)] mt-6">
@@ -27,6 +27,7 @@ export const NemotronPanel: React.FC<Props> = ({ assessment }) => {
             <p className="text-xs text-stone-400 font-mono">{assessment?.modelId || 'Nemotron arbiter — configure model in Settings'}</p>
           </div>
         </div>
+        {assessment?.isSimulated && <span className="text-xs font-mono text-amber-300">DEMO MODEL · not a safety verdict</span>}
         {badge && (
           <div className="flex items-center gap-2.5">
             <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-bold border ${badge.cls}`}>{badge.icon} {badge.label}</span>

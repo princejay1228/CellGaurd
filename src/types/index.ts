@@ -90,6 +90,7 @@ export interface DebateTranscriptEntry {
 }
 
 export interface NemotronAssessment {
+  isSimulated?: boolean;
   id?: number;
   snapshotId: number;
   timestamp: number;

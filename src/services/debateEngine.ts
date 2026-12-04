@@ -17,7 +17,7 @@ export interface DebateCycleCallbacks {
 
 /**
  * Debate engine that ONLY works with real NVIDIA NIM API calls.
- * No simulated / faux data whatsoever.
+ * Modelled telemetry is explicitly identified and never treated as physical safety evidence.
  */
 export class DebateEngine {
   private isCycleRunning = false;
@@ -85,11 +85,12 @@ export class DebateEngine {
     const snapshotId = snapshot.id || Date.now();
     const transcript: DebateTranscriptEntry[] = [];
 
-    const telemetryBlock = `Voltage: avg ${snapshot.avgVoltage.toFixed(3)}V (min ${snapshot.minVoltage.toFixed(3)}V, max ${snapshot.maxVoltage.toFixed(3)}V)
-Current: avg ${snapshot.avgCurrent.toFixed(3)}A (min ${snapshot.minCurrent.toFixed(3)}A, max ${snapshot.maxCurrent.toFixed(3)}A)
+    const demoPrefix = snapshot.isSimulated ? '[DEMO MODEL — not physical battery evidence] ' : '';
+    const telemetryBlock = `${snapshot.isSimulated ? 'DEMO ONLY: electrical values are nominal 3.7 V / 10 kΩ calculations, not sensor measurements. Do not conclude that the actual battery is safe; discuss the hypothetical model only.' : 'Measured electrical data; SOC is an estimate and SOH is unmeasured.'}\nVoltage: avg ${snapshot.avgVoltage.toFixed(3)}V (min ${snapshot.minVoltage.toFixed(3)}V, max ${snapshot.maxVoltage.toFixed(3)}V)
+Current: avg ${snapshot.avgCurrent.toFixed(6)}A (min ${snapshot.minCurrent.toFixed(6)}A, max ${snapshot.maxCurrent.toFixed(6)}A)
 Temperature: avg ${snapshot.avgTemp.toFixed(2)}°C (min ${snapshot.minTemp.toFixed(2)}°C, max ${snapshot.maxTemp.toFixed(2)}°C)
-Power: avg ${snapshot.avgPower.toFixed(2)}W (max ${snapshot.maxPower.toFixed(2)}W)
-SOC: ${snapshot.currentSoc.toFixed(1)}% | SOH: ${snapshot.currentSoh.toFixed(1)}%
+Power: avg ${snapshot.avgPower.toFixed(6)}W (max ${snapshot.maxPower.toFixed(6)}W)
+SOC: ${snapshot.currentSoc.toFixed(1)}% | SOH: ${Number.isFinite(snapshot.currentSoh) ? snapshot.currentSoh.toFixed(1) + '%' : 'not measured'}
 Readings: ${snapshot.readingCount} samples over 30 seconds`;
 
     try {
@@ -119,15 +120,15 @@ State your verdict: OPTIMAL, DEGRADED, ANOMALOUS, or CRITICAL with key reasoning
           continue;
         }
         const verdict = this.extractVerdict(res.content);
-        this.updateAgent(i, { status: 'argued', currentRound: 0, currentPosition: verdict, latestArgument: res.content.slice(0, 150), isLiveAPI: true, confidence: 95 });
+        this.updateAgent(i, { status: 'argued', currentRound: 0, currentPosition: verdict, latestArgument: demoPrefix + res.content.slice(0, 150), isLiveAPI: true, confidence: 95 });
         initialArgs.push(res.content);
         const entry: DebateTranscriptEntry = {
           id: `r0-${i}-${Date.now()}`, timestamp: Date.now(), modelId: enabledModels[i], modelName: enabledModels[i],
-          role: this.currentAgents[i].role, round: 0, type: 'initial', content: res.content, position: verdict, confidence: 95, isLiveAPI: true
+          role: this.currentAgents[i].role, round: 0, type: 'initial', content: demoPrefix + res.content, position: verdict, confidence: 95, isLiveAPI: true
         };
         transcript.push(entry);
         this.callbacks.onTranscriptEntry?.(entry);
-        await db.aiResponses.add({ snapshotId, timestamp: Date.now(), modelId: enabledModels[i], modelName: enabledModels[i], round: 0, content: res.content, confidence: 95, healthVerdict: verdict, isLiveAPI: true });
+        await db.aiResponses.add({ snapshotId, timestamp: Date.now(), modelId: enabledModels[i], modelName: enabledModels[i], round: 0, content: demoPrefix + res.content, confidence: 95, healthVerdict: verdict, isLiveAPI: true });
       }
 
       // ── ROUNDS 1-3: Critique → Rebuttal → Final ──
@@ -164,15 +165,15 @@ ${peerContext}`
           const res = roundResults[i];
           if (!res || !res.success) { roundArgs.push(prevArgs[i]); if (enabledModels[i]) this.updateAgent(i, { status: 'error' }); continue; }
           const verdict = this.extractVerdict(res.content);
-          this.updateAgent(i, { status: 'argued', currentRound: round, currentPosition: verdict, latestArgument: res.content.slice(0, 150), isLiveAPI: true });
+          this.updateAgent(i, { status: 'argued', currentRound: round, currentPosition: verdict, latestArgument: demoPrefix + res.content.slice(0, 150), isLiveAPI: true });
           roundArgs.push(res.content);
           const entry: DebateTranscriptEntry = {
             id: `r${round}-${i}-${Date.now()}`, timestamp: Date.now(), modelId: enabledModels[i], modelName: enabledModels[i],
-            role: this.currentAgents[i].role, round, type: rl.type, content: res.content, position: verdict, confidence: 95, isLiveAPI: true
+            role: this.currentAgents[i].role, round, type: rl.type, content: demoPrefix + res.content, position: verdict, confidence: 95, isLiveAPI: true
           };
           transcript.push(entry);
           this.callbacks.onTranscriptEntry?.(entry);
-          await db.aiResponses.add({ snapshotId, timestamp: Date.now(), modelId: enabledModels[i], modelName: enabledModels[i], round, content: res.content, confidence: 95, healthVerdict: verdict, isLiveAPI: true });
+          await db.aiResponses.add({ snapshotId, timestamp: Date.now(), modelId: enabledModels[i], modelName: enabledModels[i], round, content: demoPrefix + res.content, confidence: 95, healthVerdict: verdict, isLiveAPI: true });
         }
         prevArgs = roundArgs;
 
@@ -209,13 +210,14 @@ Return JSON:
         assessment = {
           snapshotId, timestamp: Date.now(), modelId: s.nemotronModel,
           riskLevel: parsed.riskLevel || 'LOW',
-          finalBatteryAssessment: parsed.finalBatteryAssessment || nemRes.content.slice(0, 500),
+          finalBatteryAssessment: demoPrefix + (parsed.finalBatteryAssessment || nemRes.content.slice(0, 500)),
+          isSimulated: snapshot.isSimulated,
           importantFindings: parsed.importantFindings || [],
           modelDisagreements: parsed.modelDisagreements || [],
           evidence: parsed.evidence || [],
           anomalies: parsed.anomalies || [],
           confidence: parsed.confidence || 0,
-          limitations: parsed.limitations || [],
+          limitations: [...(snapshot.isSimulated ? ['Demonstration model only; actual electrical readings unavailable.'] : []), ...(Array.isArray(parsed.limitations) ? parsed.limitations : [])],
           recommendedInvestigations: parsed.recommendedInvestigations || [],
           isLiveAPI: true,
           executionTimeMs: Date.now() - startTime

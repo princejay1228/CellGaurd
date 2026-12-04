@@ -38,7 +38,7 @@ export function App() {
     // 1. Subscribe to sensor readings
     const unsubscribeReading = monitoringService.onReading((reading) => {
       setCurrentReading(reading);
-      setReadingHistory(prev => [...prev.slice(-60), reading]);
+      setReadingHistory(prev => prev.length && prev[prev.length - 1].isSimulated !== reading.isSimulated ? [reading] : [...prev.slice(-60), reading]);
     });
 
     // 2. Subscribe to monitoring cycle status
@@ -50,9 +50,16 @@ export function App() {
     });
 
     // 3. Subscribe to BLE status
-    bleService.onStatusChange((status) => {
+    const unsubscribeBLE = bleService.onStatusChange((status) => {
       setEspStatus(status);
+      if (!status.connected) { setCurrentReading(null); setReadingHistory([]); }
     });
+    const staleTimer = setInterval(() => {
+      const status = bleService.getStatus();
+      if (!status.connected || Date.now() - (status.lastReadingTime ?? 0) > 5000) {
+        setCurrentReading(null); setReadingHistory([]);
+      }
+    }, 1000);
 
     // 4. Hook up Debate Engine callbacks
     debateEngine.setCallbacks({
@@ -70,6 +77,8 @@ export function App() {
     return () => {
       unsubscribeReading();
       unsubscribeStatus();
+      unsubscribeBLE();
+      clearInterval(staleTimer);
     };
   }, []);
 
@@ -103,6 +112,7 @@ export function App() {
               {/* LEFT HALF — BATTERY + SENSORS + ESP32 */}
               <div className="space-y-4">
                 {/* Large Animated Battery Visualization */}
+                {currentReading?.isSimulated && <div className="rounded-xl border border-amber-800/50 px-3 py-2 text-xs text-amber-300 font-mono">Estimated electrical values • 3.7 V nominal / 10 kΩ load • INA219 unavailable. Not measured.</div>}
                 <BatteryVisualizer reading={currentReading} />
 
                 {/* Sensor Cards (Voltage, Current, Temp, Power, SOC, SOH) */}
@@ -167,7 +177,7 @@ export function App() {
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <span>CellGuard AI • Lithium-Ion Real-Time BMS & Debate Intelligence</span>
           <span>
-            IndexedDB (Dexie.js) • NVIDIA NIM Models (Agent 1-4 + Nemotron) • Real Telemetry
+            IndexedDB (Dexie.js) • NVIDIA NIM Models (Agent 1-4 + Nemotron) • Measured / estimated telemetry
           </span>
         </div>
       </footer>

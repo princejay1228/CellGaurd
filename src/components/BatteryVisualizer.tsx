@@ -10,7 +10,7 @@ export const BatteryVisualizer: React.FC<BatteryVisualizerProps> = ({ reading })
   const soc = reading ? Math.max(0, Math.min(100, reading.soc)) : 0;
   const soh = reading ? reading.soh : 0;
   const isCharging = (reading?.current ?? 0) > 0.05;
-  const isCritical = (reading?.temperature ?? 0) > 55 || (reading?.voltage ?? 5) < 2.9;
+  const isCritical = (reading?.temperature ?? 0) > 55 || (!!reading && !reading.isSimulated && reading.voltage < 2.9);
   const hasData = reading !== null;
 
   let fluidGradient = 'from-red-600 via-amber-500 to-yellow-400';
@@ -32,7 +32,7 @@ export const BatteryVisualizer: React.FC<BatteryVisualizerProps> = ({ reading })
         </div>
         {hasData && (
           <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-mono bg-stone-900 border border-stone-800 text-stone-300">
-            <ShieldCheck className="w-3 h-3 text-amber-400" /> SOH {soh.toFixed(1)}%
+            <ShieldCheck className="w-3 h-3 text-amber-400" /> SOH {Number.isFinite(soh) ? soh.toFixed(1) + '%' : 'N/A'}
           </span>
         )}
       </div>
@@ -56,14 +56,14 @@ export const BatteryVisualizer: React.FC<BatteryVisualizerProps> = ({ reading })
               </div>
               <div className="absolute inset-0 flex items-center justify-between px-6 pointer-events-none">
                 <div className="flex flex-col">
-                  <span className="text-[10px] font-mono tracking-wider uppercase text-stone-400">STATE OF CHARGE</span>
+                  <span className="text-[10px] font-mono tracking-wider uppercase text-stone-400">EST. STATE OF CHARGE</span>
                   <div className="flex items-baseline gap-1">
                     <span className="text-3xl font-extrabold font-mono text-white tracking-tight drop-shadow-md">{soc.toFixed(1)}</span>
                     <span className="text-base font-semibold text-amber-400 font-mono">%</span>
                   </div>
                 </div>
                 <div className="flex flex-col items-end text-right">
-                  <span className="text-[10px] font-mono tracking-wider uppercase text-stone-400">TERMINAL</span>
+                  <span className="text-[10px] font-mono tracking-wider uppercase text-stone-400">{reading.isSimulated ? 'NOMINAL' : 'TERMINAL'}</span>
                   <span className="text-lg font-bold font-mono text-stone-200 drop-shadow">{reading.voltage.toFixed(3)} <span className="text-xs text-stone-400">V</span></span>
                 </div>
               </div>

@@ -31,7 +31,7 @@ export const ESP32Panel: React.FC<Props> = ({ status, lastReading, onOpenWifiMod
         </div>
         <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono border ${status.connected ? 'bg-amber-500/10 border-amber-500/30 text-amber-300' : 'bg-stone-900 border-stone-800 text-stone-400'}`}>
           <span className={`w-1.5 h-1.5 rounded-full ${status.connected ? 'bg-amber-400 animate-pulse' : 'bg-stone-500'}`} />
-          {status.connected ? 'HARDWARE LIVE' : 'DISCONNECTED'}
+          {status.connected ? lastReading?.isSimulated ? 'CONNECTED · EST' : lastReading ? 'HARDWARE LIVE' : 'WAITING FOR DATA' : 'DISCONNECTED'}
         </span>
       </div>
 

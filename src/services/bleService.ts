@@ -1,4 +1,5 @@
 import { SensorReading, ESP32Status } from '../types';
+import { decodeCellGuardPacket } from './cellguardPacket';
 
 /**
  * Web Bluetooth API Service for ESP32 DevKit V1
@@ -18,8 +19,10 @@ class BLEService {
   private server: BluetoothRemoteGATTServer | null = null;
   private telemetryChar: BluetoothRemoteGATTCharacteristic | null = null;
   private wifiProvChar: BluetoothRemoteGATTCharacteristic | null = null;
+  private readTimer: ReturnType<typeof setInterval> | null = null;
+  private lastPacketTs: number | null = null;
   private onReadingCallback: ((reading: SensorReading) => void) | null = null;
-  private onStatusChangeCallback: ((status: ESP32Status) => void) | null = null;
+  private statusListeners = new Set<(status: ESP32Status) => void>();
   
   private status: ESP32Status = {
     connected: false,
@@ -40,13 +43,12 @@ class BLEService {
   }
 
   public onStatusChange(callback: (status: ESP32Status) => void) {
-    this.onStatusChangeCallback = callback;
+    this.statusListeners.add(callback);
+    return () => { this.statusListeners.delete(callback); };
   }
 
   private notifyStatus() {
-    if (this.onStatusChangeCallback) {
-      this.onStatusChangeCallback({ ...this.status });
-    }
+    for (const cb of this.statusListeners) cb({ ...this.status });
   }
 
   public async connect(): Promise<boolean> {
@@ -61,10 +63,14 @@ class BLEService {
         optionalServices: [BLE_UUIDS.SERVICE]
       });
 
+      const selectedDevice = this.device;
       this.device.addEventListener('gattserverdisconnected', () => {
+        if (this.device !== selectedDevice) return;
         console.warn('[BLE] ESP32 Disconnected!');
+        this.stopPolling();
         this.status.connected = false;
         this.status.isSimulating = false;
+        this.status.lastReadingTime = undefined;
         this.notifyStatus();
       });
 
@@ -95,13 +101,17 @@ class BLEService {
       this.status.isSimulating = false;
       this.status.deviceName = this.device.name || 'CellGuard-ESP32';
       this.status.deviceAddress = this.device.id;
-      this.status.lastReadingTime = Date.now();
+      this.status.lastReadingTime = undefined;
+      this.startPolling();
       this.notifyStatus();
 
       return true;
     } catch (err: any) {
       console.error('[BLE Error]', err);
+      this.stopPolling();
+      if (this.device?.gatt?.connected) this.device.gatt.disconnect();
       this.status.connected = false;
+      this.status.lastReadingTime = undefined;
       this.status.isSimulating = false;
       this.notifyStatus();
       throw err;
@@ -112,8 +122,10 @@ class BLEService {
     if (this.device && this.device.gatt?.connected) {
       await this.device.gatt.disconnect();
     }
+    this.stopPolling();
     this.status.connected = false;
     this.status.isSimulating = false;
+    this.status.lastReadingTime = undefined;
     this.device = null;
     this.server = null;
     this.telemetryChar = null;
@@ -121,41 +133,50 @@ class BLEService {
     this.notifyStatus();
   }
 
+  private stopPolling() {
+    if (this.readTimer !== null) clearInterval(this.readTimer);
+    this.readTimer = null;
+    this.lastPacketTs = null;
+  }
+
+  private startPolling() {
+    this.stopPolling();
+    let pending = false;
+    this.readTimer = setInterval(async () => {
+      if (pending || !this.status.connected || !this.telemetryChar ||
+          Date.now() - (this.status.lastReadingTime ?? 0) < 2200) return;
+      pending = true;
+      const characteristic = this.telemetryChar;
+      try {
+        const value = await characteristic.readValue();
+        if (characteristic === this.telemetryChar) this.handleTelemetryData(value);
+      } catch { /* A later BLE notification or read can recover. */ }
+      finally { pending = false; }
+    }, 1500);
+  }
+
   private handleTelemetryData(value: DataView) {
-    const decoder = new TextDecoder('utf-8');
-    const jsonStr = decoder.decode(value);
-
-    try {
-      const data = JSON.parse(jsonStr);
-      const voltage = parseFloat(data.v) || 0;
-      const current = parseFloat(data.i) || 0;
-      const temperature = parseFloat(data.t) || 25;
-      const power = parseFloat(data.p) || Math.abs(voltage * current);
-      
-      // Calculate derived SOC estimate from voltage
-      const clampedV = Math.max(3.0, Math.min(4.2, voltage));
-      const soc = Math.max(0, Math.min(100, ((clampedV - 3.0) / 1.2) * 100));
-
-      const reading: SensorReading = {
-        timestamp: Date.now(),
-        voltage: parseFloat(voltage.toFixed(3)),
-        current: parseFloat(current.toFixed(3)),
-        temperature: parseFloat(temperature.toFixed(2)),
-        power: parseFloat(power.toFixed(3)),
-        soc: parseFloat(soc.toFixed(1)),
-        soh: 98.0,
-        isSimulated: false,
-        source: 'ble'
-      };
-
-      this.status.lastReadingTime = Date.now();
-      if (this.onReadingCallback) {
-        this.onReadingCallback(reading);
-      }
-      this.notifyStatus();
-    } catch (e) {
-      console.error('[BLE] Failed to parse telemetry packet:', jsonStr, e);
-    }
+    if (!this.status.connected || !this.device?.gatt?.connected) return;
+    const data = decodeCellGuardPacket(value);
+    if (!data || data.sequence === this.lastPacketTs) return;
+    this.lastPacketTs = data.sequence;
+    const clampedV = Math.max(3.0, Math.min(4.2, data.voltage));
+    const soc = Math.max(0, Math.min(100, ((clampedV - 3.0) / 1.2) * 100));
+    const reading: SensorReading = {
+      timestamp: Date.now(),
+      voltage: data.voltage,
+      current: data.current,
+      temperature: data.temperature,
+      power: data.power,
+      soc: +soc.toFixed(1),
+      soh: Number.NaN, // These sensors do not measure capacity health.
+      isSimulated: data.isSimulated,
+      source: 'ble'
+    };
+    this.status.lastReadingTime = Date.now();
+    this.status.isSimulating = reading.isSimulated;
+    this.onReadingCallback?.(reading);
+    this.notifyStatus();
   }
 
   /**

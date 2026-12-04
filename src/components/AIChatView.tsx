@@ -112,12 +112,12 @@ export const AIChatView: React.FC<AIChatViewProps> = ({ currentReading }) => {
 
     // Telemetry Context
     const telemetryContext = currentReading
-      ? `Real-Time ESP32 Hardware Telemetry:
+      ? `${currentReading.isSimulated ? 'DEMO MODEL: electrical values are nominal 3.7 V / 10k ohm estimates, not physical safety evidence. Do not infer actual battery safety.' : 'ESP32 measured electrical telemetry'}:
 - Voltage: ${currentReading.voltage.toFixed(3)} V
-- Current: ${currentReading.current.toFixed(3)} A
-- Temperature: ${currentReading.temperature.toFixed(2)} °C
-- Power: ${currentReading.power.toFixed(3)} W
-- SOC: ${currentReading.soc.toFixed(1)}%`
+- Current: ${currentReading.current.toFixed(6)} A
+- Temperature: ${Number.isFinite(currentReading.temperature) ? currentReading.temperature.toFixed(2) + ' °C' : 'Unavailable'}
+- Power: ${currentReading.power.toFixed(6)} W
+- SOC estimate: ${currentReading.soc.toFixed(1)}%; SOH not measured`
       : 'Hardware Status: ESP32 hardware currently disconnected. No live telemetry available.';
 
     const settings = nvidiaService.getSettings();
@@ -155,7 +155,7 @@ User Query: ${query}`;
           conversationId: activeConversationId,
           role: 'assistant',
           content: res.success && res.content 
-            ? res.content 
+            ? (currentReading?.isSimulated ? '[DEMO MODEL — not a battery safety assessment] ' : '') + res.content 
             : `⚠️ NVIDIA API Error: ${res.error || 'Unable to connect to NVIDIA API endpoint. Ensure CORS or proxy settings allow access.'}`,
           modelId: settings.nemotronModel || 'Nemotron',
           mode: 'quick',
@@ -196,7 +196,7 @@ Provide your technical assessment, identifying key thermal or electrical factors
               role: 'Analysis Agent',
               round: 1,
               type: 'initial',
-              content: res.content,
+              content: (currentReading?.isSimulated ? '[DEMO MODEL] ' : '') + res.content,
               position: 'OPTIMAL',
               confidence: 90,
               isLiveAPI: true
@@ -232,7 +232,7 @@ Synthesize the final answer, noting any key divergences and final verdict.`;
         const assistantMsg: ChatMessage = {
           conversationId: activeConversationId,
           role: 'assistant',
-          content: synthesis,
+          content: (currentReading?.isSimulated ? '[DEMO MODEL — not a battery safety assessment] ' : '') + synthesis,
           modelId: settings.nemotronModel || 'Nemotron Arbiter',
           mode: 'debate',
           timestamp: Date.now(),
@@ -318,16 +318,16 @@ Synthesize the final answer, noting any key divergences and final verdict.`;
         <div className="p-2.5 rounded-xl bg-[#0a0806] border border-stone-800 text-[11px] font-mono text-stone-400 space-y-1">
           <div className="flex items-center gap-1.5 text-amber-400 font-semibold">
             <Activity className="w-3 h-3 text-red-500" /> 
-            {currentReading ? 'ESP32 Hardware Online' : 'No Hardware Connected'}
+            {currentReading ? currentReading.isSimulated ? 'ESP32 · Estimated electrical values' : 'ESP32 Hardware Online' : 'No live data'}
           </div>
           {currentReading ? (
             <>
               <div className="flex justify-between">
                 <span>V: {currentReading.voltage.toFixed(3)} V</span>
-                <span>I: {currentReading.current.toFixed(3)} A</span>
+                <span>I: {currentReading.current.toFixed(6)} A</span>
               </div>
               <div className="flex justify-between">
-                <span>T: {currentReading.temperature.toFixed(1)} °C</span>
+                <span>T: {Number.isFinite(currentReading.temperature) ? currentReading.temperature.toFixed(1) + ' °C' : 'N/A'}</span>
                 <span>SOC: {currentReading.soc.toFixed(1)}%</span>
               </div>
             </>
@@ -390,7 +390,7 @@ Synthesize the final answer, noting any key divergences and final verdict.`;
                   Ask CellGuard AI about battery performance, thermal hazard, or chemistry
                 </h4>
                 <p className="text-xs text-stone-400 max-w-md mt-1">
-                  Queries leverage real NVIDIA NIM models and live ESP32 hardware telemetry.
+                  Queries leverage real NVIDIA NIM models and ESP32 telemetry with explicitly labelled estimates when needed.
                 </p>
               </div>
 

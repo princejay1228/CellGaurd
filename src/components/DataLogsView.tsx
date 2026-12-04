@@ -42,7 +42,7 @@ export const DataLogsView: React.FC = () => {
             <Database className="w-5 h-5 text-red-500" /> IndexedDB Telemetry & AI Records
           </h2>
           <p className="text-xs text-stone-400 font-sans">
-            Inspecting locally persisted Dexie.js database tables (Hardware & Live API data only)
+            Inspecting locally persisted Dexie.js database tables (Measured and explicitly estimated telemetry)
           </p>
         </div>
 
@@ -123,18 +123,18 @@ export const DataLogsView: React.FC = () => {
                         {s.avgVoltage.toFixed(3)}V <span className="text-[10px] text-stone-500">({s.minVoltage.toFixed(2)} - {s.maxVoltage.toFixed(2)})</span>
                       </td>
                       <td className="p-3 text-red-400">
-                        {s.avgCurrent.toFixed(3)}A <span className="text-[10px] text-stone-500">({s.minCurrent.toFixed(2)} - {s.maxCurrent.toFixed(2)})</span>
+                        {(s.avgCurrent * 1000).toFixed(3)} mA <span className="text-[10px] text-stone-500">({(s.minCurrent * 1000).toFixed(3)} - {(s.maxCurrent * 1000).toFixed(3)})</span>
                       </td>
                       <td className="p-3 text-amber-400">
                         {s.avgTemp.toFixed(1)}°C <span className="text-[10px] text-stone-500">(max {s.maxTemp.toFixed(1)})</span>
                       </td>
-                      <td className="p-3">{s.avgPower.toFixed(2)}W</td>
+                      <td className="p-3">{(s.avgPower * 1000).toFixed(3)} mW</td>
                       <td className="p-3 font-semibold text-stone-200">
-                        {s.currentSoc.toFixed(0)}% / {s.currentSoh.toFixed(0)}%
+                        {s.currentSoc.toFixed(0)}% / {Number.isFinite(s.currentSoh) ? s.currentSoh.toFixed(0) + '%' : 'N/A'}
                       </td>
                       <td className="p-3">
                         <span className="px-2 py-0.5 rounded bg-stone-900 border border-stone-800 text-[10px] text-amber-400">
-                          ESP32 HARDWARE
+                          {s.isSimulated ? 'ESTIMATED MODEL' : 'ESP32 HARDWARE'}
                         </span>
                       </td>
                     </tr>
@@ -163,7 +163,7 @@ export const DataLogsView: React.FC = () => {
                         </span>
                       </div>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-red-950/40 text-amber-300 border border-red-700/40">
-                        {a.riskLevel} RISK • {a.confidence.toFixed(1)}% CONF
+                        {a.isSimulated ? 'DEMO ANALYSIS' : a.riskLevel + ' RISK • ' + a.confidence.toFixed(1) + '% CONF'}
                       </span>
                     </div>
                     <p className="text-xs text-stone-200 font-sans leading-relaxed">
@@ -207,11 +207,11 @@ export const DataLogsView: React.FC = () => {
                         {new Date(r.timestamp).toLocaleTimeString([], { hour12: false, minute: '2-digit', second: '2-digit' })}
                       </td>
                       <td className="p-3 text-amber-400 font-bold">{r.voltage.toFixed(3)} V</td>
-                      <td className="p-3 text-red-400">{r.current.toFixed(3)} A</td>
-                      <td className="p-3 text-amber-400">{r.temperature.toFixed(2)} °C</td>
-                      <td className="p-3">{r.power.toFixed(3)} W</td>
+                      <td className="p-3 text-red-400">{(r.current * 1000).toFixed(3)} mA</td>
+                      <td className="p-3 text-amber-400">{Number.isFinite(r.temperature) ? r.temperature.toFixed(2) + ' °C' : 'N/A'}</td>
+                      <td className="p-3">{(r.power * 1000).toFixed(3)} mW</td>
                       <td className="p-3">{r.soc.toFixed(1)}%</td>
-                      <td className="p-3 text-stone-400">{r.source}</td>
+                      <td className="p-3 text-stone-400">{r.isSimulated ? 'BLE · ESTIMATED' : r.source}</td>
                     </tr>
                   ))
                 )}

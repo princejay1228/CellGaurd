@@ -4,8 +4,8 @@ import { debateEngine } from './debateEngine';
 import { bleService } from './bleService';
 
 /**
- * Monitoring service — ONLY uses real sensor data from ESP32 BLE.
- * No simulator fallback. When hardware is disconnected, no readings are collected.
+ * Monitoring accepts measured and explicitly estimated packets from a connected ESP32.
+ * No disconnected simulation; invalid temperature is not used for battery analysis.
  */
 
 export interface MonitoringStatus {
@@ -60,14 +60,19 @@ class MonitoringService {
   }
 
   private initSensorStream() {
-    // Only hardware BLE readings — no simulator
+    bleService.onStatusChange(status => {
+      if (!status.connected) { this.readingBuffer = []; this.notifyStatus(); }
+    });
+    // Only explicitly marked packets from connected ESP32.
     bleService.onReading((reading) => {
       this.handleIncomingReading(reading);
     });
   }
 
   private handleIncomingReading(reading: SensorReading) {
-    this.readingBuffer.push(reading);
+    if (this.readingBuffer.length && this.readingBuffer[0].isSimulated !== reading.isSimulated) this.readingBuffer = [];
+    if (Number.isFinite(reading.temperature)) this.readingBuffer.push(reading);
+    else this.readingBuffer = [];
     db.sensorReadings.add(reading).catch(console.error);
     for (const l of this.readingListeners) l(reading);
   }
@@ -87,6 +92,8 @@ class MonitoringService {
 
   public async triggerCycle(): Promise<void> {
     if (debateEngine.isRunning()) return;
+    const status = bleService.getStatus();
+    if (!status.connected || Date.now() - (status.lastReadingTime ?? 0) > 5000) { this.readingBuffer = []; this.notifyStatus(); return; }
     if (this.readingBuffer.length === 0) return;
 
     const windowReadings = [...this.readingBuffer];
@@ -109,10 +116,10 @@ class MonitoringService {
     const snapshot: Snapshot30s = {
       timestamp: Date.now(), startTime: windowReadings[0].timestamp, endTime: last.timestamp, readingCount: count,
       avgVoltage: +(sumV / count).toFixed(3), minVoltage: +minV.toFixed(3), maxVoltage: +maxV.toFixed(3),
-      avgCurrent: +(sumI / count).toFixed(3), minCurrent: +minI.toFixed(3), maxCurrent: +maxI.toFixed(3),
+      avgCurrent: +(sumI / count).toFixed(6), minCurrent: +minI.toFixed(6), maxCurrent: +maxI.toFixed(6),
       avgTemp: +(sumT / count).toFixed(2), minTemp: +minT.toFixed(2), maxTemp: +maxT.toFixed(2),
-      avgPower: +(sumP / count).toFixed(3), minPower: +minP.toFixed(3), maxPower: +maxP.toFixed(3),
-      currentSoc: last.soc, currentSoh: last.soh, isSimulated: false
+      avgPower: +(sumP / count).toFixed(6), minPower: +minP.toFixed(6), maxPower: +maxP.toFixed(6),
+      currentSoc: last.soc, currentSoh: last.soh, isSimulated: windowReadings.some(r => r.isSimulated)
     };
 
     const snapId = await db.snapshots30s.add(snapshot);
